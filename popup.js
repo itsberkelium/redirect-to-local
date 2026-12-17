@@ -2,6 +2,7 @@ const extensionAPI = globalThis.browser ?? globalThis.chrome;
 const form = document.querySelector("#settings-form");
 const portInput = document.querySelector("#port");
 const urlInput = document.querySelector("#url");
+const targetInput = document.querySelector("#target");
 const status = document.querySelector("#status");
 const buttons = [...document.querySelectorAll("button")];
 const carryInputs = Object.fromEntries(RedirectLocal.CARRY_KEYS.map((key) => [key, document.querySelector(`#carry-${key}`)]));
@@ -34,6 +35,17 @@ function showCarry(settings) {
   showCarryInfo();
 }
 
+function describe(settings) {
+  return `Saved: ${settings.url} → ${RedirectLocal.localOrigin(settings)}`;
+}
+
+function showSettings(settings) {
+  portInput.value = settings.port ?? "";
+  targetInput.value = settings.target ?? "";
+  urlInput.value = settings.url;
+  showCarry(settings);
+}
+
 function message(text, error = false) {
   status.textContent = text;
   status.classList.toggle("error", error);
@@ -47,10 +59,8 @@ busy(true);
 extensionAPI.storage.local.get(["settings", "paused"]).then(({ settings, paused }) => {
   showPaused(paused);
   if (settings) {
-    portInput.value = settings.port;
-    urlInput.value = settings.url;
-    showCarry(settings);
-    message(`Saved: ${settings.url} → localhost:${settings.port}`);
+    showSettings(settings);
+    message(describe(settings));
   }
 }).catch(() => message("Could not load settings. Reopen the popup to try again.", true))
   .finally(() => busy(false));
@@ -74,12 +84,10 @@ form.addEventListener("submit", async (event) => {
   busy(true);
   try {
     const carry = Object.fromEntries(RedirectLocal.CARRY_KEYS.map((key) => [key, carryInputs[key].checked]));
-    const settings = RedirectLocal.parseSettings({ port: portInput.value, url: urlInput.value, carry, warn: warnInput.checked });
+    const settings = RedirectLocal.parseSettings({ port: portInput.value, target: targetInput.value, url: urlInput.value, carry, warn: warnInput.checked });
     await extensionAPI.storage.local.set({ settings });
-    portInput.value = settings.port;
-    urlInput.value = settings.url;
-    showCarry(settings);
-    message(`Saved: ${settings.url} → localhost:${settings.port}`);
+    showSettings(settings);
+    message(describe(settings));
   } catch (error) {
     message(error.message || "Could not save settings.", true);
   } finally {

@@ -16,7 +16,7 @@ async function redirectNavigation(request, navigation) {
     const current = settings;
     const currentRevision = revision;
     if (!RedirectLocal.redirectTarget(request.url, current)) return;
-    if (!await isLocalhostRunning(current.port)) return;
+    if (!await isTargetRunning(current)) return;
     if (shouldAsk(current)) {
       await askAboutCarry(request.tabId, RedirectLocal.redirectTarget(request.url, current), current);
       return;
@@ -30,7 +30,7 @@ async function redirectNavigation(request, navigation) {
     if (paused || revision !== currentRevision || navigations.get(request.tabId) !== navigation) return;
     const target = RedirectLocal.redirectTarget(currentUrl, current);
     if (!target) return;
-    queueCarry(request.tabId, current.port, payload);
+    queueCarry(request.tabId, RedirectLocal.localOrigin(current), payload);
     await chrome.tabs.update(request.tabId, { url: target });
   } catch {
     // A closed tab, revoked access, or browser-internal page leaves navigation alone.

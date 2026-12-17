@@ -5,11 +5,11 @@
 
 <img src="icons/redirect.svg" alt="Redirect to Local icon" width="80" height="80">
 
-A Firefox and Chrome extension that saves a website URL and localhost port. When you visit that website, it checks your local server and redirects only if it responds.
+A Firefox and Chrome extension that saves a website URL and a localhost port (or a Target URL). When you visit that website, it checks your local server and redirects only if it responds.
 
 **[Install from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/redirect-to-local/)**
 
-<img src="docs/popup.png" alt="Popup with localhost port 3000, example.com, the carry over options and the pause redirects control" width="360">
+<img src="docs/popup.png" alt="Popup with localhost port 3000, an optional target URL, example.com, the carry over options and the pause redirects control" width="360">
 
 For example, with URL `https://example.com` and port `3000`:
 
@@ -50,20 +50,21 @@ Temporary add-ons are removed when Firefox restarts. Permanent installation in s
 - Use **Pause redirects** to temporarily stop redirects without clearing your settings, then **Resume redirects** to enable them again. Pause status is saved across browser restarts. Saving or clearing settings does not change pause status. Pausing affects future navigations, not pages already open.
 - URLs without a scheme are accepted. Saving a URL with a path keeps its origin; matching applies to every path on that host.
 - Matches the exact hostname and explicit non-default port, across HTTP and HTTPS. `example.com` does not match `www.example.com` or other subdomains.
-- Preserves the requested path, URL encoding, and query string. Redirect destinations use `http://localhost:PORT`.
+- Preserves the requested path, URL encoding, and query string. Redirect destinations use `http://localhost:PORT`, or the **Target URL** if you set one.
+- **Target URL (optional)** sends redirects to another address, such as a tunnel (`https://my-tunnel.example.com`), for example when your browser runs on a remote machine. Only the origin is kept; the port field is then not used. The target must have a different host from the website. The availability check is the same `HEAD` request, but a Target URL is treated as a tunnel: answers 502, 503 and 504 mean the dev server behind it is down, so navigation stays unchanged. With localhost, any HTTP answer still counts as up.
 - Checks the local root URL with a `HEAD` request before each matching navigation. Any HTTP response, including 404, 405, or 500, means the server is reachable. No response within 1.5 seconds, or a connection failure, leaves navigation unchanged.
 - Redirects ordinary top-level GET navigations only. Form POSTs, embedded frames, and background requests are not redirected.
 - Optionally carries **cookies**, **localStorage** and **sessionStorage** from the website to localhost. You choose which ones in the popup; all are off by default. Values from the website overwrite matching cookies and keys on localhost. Other localhost values stay.
-- Cookies are copied before the redirect, including HttpOnly cookies. They apply to `localhost` on every port. `Secure` and `SameSite=None` cannot apply to HTTP, so the copy drops them. The browser may refuse some cookies, such as `__Host-` cookies. The extension skips those.
+- Cookies are copied before the redirect, including HttpOnly cookies. They apply to the target host on every port. For `localhost` (HTTP), `Secure` and `SameSite=None` cannot apply, so the copy drops them. An HTTPS Target URL keeps them. The browser may refuse some cookies, such as `__Host-` cookies. The extension skips those.
 - If the tab already shows the website (for example an in-page navigation), localStorage and sessionStorage come from that tab. Otherwise the extension opens an inactive tab at `/robots.txt` on the website, reads localStorage, and closes the tab. That tab is never redirected. A new tab has no sessionStorage, so sessionStorage is carried only from a tab that is already on the website.
-- Storage is written right after the localhost page commits. An inline script at the very top of a page can read storage before that write. The values are there once the page has loaded.
+- Storage is written right after the target page commits. An inline script at the very top of a page can read storage before that write. The values are there once the page has loaded.
 - **Ask me every time before carrying data over** opens a small popup window before each redirect. The tab stays on the website until you answer: **Redirect and carry data**, **Redirect without data** or **Stay on the website**. This setting is on by default when you first set up carrying, and it has no effect when no option is selected.
-- Localhost cannot be used as the source, preventing redirect loops. HTTPS-only local servers are not supported.
+- Localhost cannot be used as the source, preventing redirect loops. The localhost option uses HTTP only; for an HTTPS address, use a Target URL.
 - Availability is checked before redirecting; a server that stops immediately afterward can still result in a connection error.
 
 ## Permissions and privacy
 
-HTTP/HTTPS host access allows matching the website you configure and checking localhost. Firefox may ask you to grant website access; redirects require that access. The extension inspects top-level navigation URLs, stores its settings and pause status, and sends a HEAD request to localhost while enabled. The `cookies` and `scripting` permissions are used only when you select an option to carry data over: they read the website's cookies and storage and write them to localhost. Nothing is sent to any other server. It has no analytics or external service.
+HTTP/HTTPS host access allows matching the website you configure and checking localhost. Firefox may ask you to grant website access; redirects require that access. The extension inspects top-level navigation URLs, stores its settings and pause status, and sends a HEAD request to localhost, or to your Target URL, while enabled. The `cookies` and `scripting` permissions are used only when you select an option to carry data over: they read the website's cookies and storage and write them to localhost. Nothing is sent to any other server. It has no analytics or external service.
 
 The Firefox background uses the [asynchronous blocking webRequest API](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRequest). Chrome uses a service worker with a [non-blocking request observer](https://developer.chrome.com/docs/extensions/reference/api/webRequest), the webNavigation API for in-page navigations and the tabs API. Both builds share settings and availability-check code; saved preferences are local to each browser.
 
