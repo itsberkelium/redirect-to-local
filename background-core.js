@@ -5,7 +5,7 @@ let settingsLoaded = false;
 let pauseLoaded = false;
 let revision = 0;
 const probes = new Map();
-// Storage waits here between the redirect and the commit of the localhost page.
+// Storage waits here between the redirect and the commit of the target page.
 const pendingWrites = new Map();
 const PENDING_MS = 15000;
 const TAB_LOAD_MS = 8000;
@@ -40,31 +40,38 @@ const ready = extensionAPI.storage.local.get(["settings", "paused"]).then((store
   if (!pauseLoaded) applyPaused(stored.paused);
 }).catch(() => {});
 
-function isLocalhostRunning(port) {
+// A tunnel answers with its own error page when the dev server is off.
+const TUNNEL_DOWN = [502, 503, 504];
+
+function isTargetRunning(settings) {
+  const origin = RedirectLocal.localOrigin(settings);
+  const custom = Boolean(settings.target);
+  const key = `${origin}|${custom}`;
   // Share only in-flight probes; do not cache a stale up/down result.
-  if (probes.has(port)) return probes.get(port);
+  if (probes.has(key)) return probes.get(key);
   const probe = (async () => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 1500);
     try {
-      // Any HTTP response (including 404/405/500) proves the server is listening.
+      // Any HTTP response (including 404/405/500) proves a local server is listening.
+      // A Target URL is a tunnel, so 502, 503 and 504 mean the dev server behind it is down.
       // HEAD avoids downloading a page. Manual redirects never probe a remote site.
-      await fetch(`http://localhost:${port}/`, {
+      const response = await fetch(`${origin}/`, {
         method: "HEAD",
         cache: "no-store",
         credentials: "omit",
         redirect: "manual",
         signal: controller.signal
       });
-      return true;
+      return !(custom && TUNNEL_DOWN.includes(response.status));
     } catch {
       return false;
     } finally {
       clearTimeout(timeout);
     }
   })();
-  probes.set(port, probe);
-  probe.finally(() => probes.delete(port));
+  probes.set(key, probe);
+  probe.finally(() => probes.delete(key));
   return probe;
 }
 
@@ -90,7 +97,7 @@ async function copyCookies(settings) {
   const cookies = await extensionAPI.cookies.getAll({ url: settings.url });
   // One cookie that the browser refuses, such as a __Host- cookie, must not stop the others.
   await Promise.allSettled(cookies.map((cookie) => (
-    extensionAPI.cookies.set(RedirectLocal.toLocalCookie(cookie, settings.port))
+    extensionAPI.cookies.set(RedirectLocal.toTargetCookie(cookie, RedirectLocal.localOrigin(settings)))
   )));
 }
 
@@ -136,7 +143,7 @@ async function readSourceStorage(tabId, settings) {
   return readViaTemporaryTab(settings);
 }
 
-// Copies cookies now and returns the storage to write after localhost commits.
+// Copies cookies now and returns the storage to write after the target commits.
 // A failed copy never blocks the redirect.
 async function collectCarry(tabId, settings) {
   const carry = settings.carry;
@@ -151,18 +158,17 @@ async function collectCarry(tabId, settings) {
   return payload;
 }
 
-function queueCarry(tabId, port, payload) {
+function queueCarry(tabId, origin, payload) {
   if (!payload || tabId < 0) return;
   if (!Object.keys(payload.localStorage).length && !Object.keys(payload.sessionStorage).length) return;
-  pendingWrites.set(tabId, { port, payload, expires: Date.now() + PENDING_MS });
+  pendingWrites.set(tabId, { origin, payload, expires: Date.now() + PENDING_MS });
 }
 
 extensionAPI.webNavigation.onCommitted.addListener((details) => {
   if (details.frameId !== 0) return;
   const pending = pendingWrites.get(details.tabId);
   if (!pending) return;
-  const url = new URL(details.url);
-  if (url.hostname !== "localhost" || Number(url.port) !== pending.port) return;
+  if (new URL(details.url).origin !== pending.origin) return;
   pendingWrites.delete(details.tabId);
   if (Date.now() > pending.expires) return;
   extensionAPI.scripting.executeScript({
@@ -171,7 +177,7 @@ extensionAPI.webNavigation.onCommitted.addListener((details) => {
     func: writeStorage,
     args: [pending.payload.localStorage, pending.payload.sessionStorage]
   }).catch(() => {});
-}, { url: [{ hostEquals: "localhost" }] });
+}, { url: [{ schemes: ["http", "https"] }] });
 
 extensionAPI.tabs.onRemoved.addListener((tabId) => pendingWrites.delete(tabId));
 
@@ -187,7 +193,7 @@ async function askAboutCarry(tabId, redirectUrl, settings) {
   const page = new URL(extensionAPI.runtime.getURL("confirm.html"));
   page.searchParams.set("id", id);
   page.searchParams.set("site", new URL(settings.url).host);
-  page.searchParams.set("port", settings.port);
+  page.searchParams.set("target", new URL(RedirectLocal.localOrigin(settings)).host);
   page.searchParams.set("carry", RedirectLocal.CARRY_KEYS.filter((key) => settings.carry[key]).join(","));
   try {
     await extensionAPI.windows.create({ url: page.href, type: "popup", width: 440, height: 420 });
@@ -207,7 +213,7 @@ async function answerAsk(id, answer) {
     // Do nothing if the user already left the website while the question was open.
     if (![tab.url, tab.pendingUrl].some((url) => url && new URL(url).host === host)) return;
     const payload = answer === "carry" ? await collectCarry(ask.tabId, ask.settings) : null;
-    queueCarry(ask.tabId, ask.settings.port, payload);
+    queueCarry(ask.tabId, RedirectLocal.localOrigin(ask.settings), payload);
     await extensionAPI.tabs.update(ask.tabId, { url: ask.redirectUrl });
   } catch {
     // A closed tab leaves nothing to redirect.

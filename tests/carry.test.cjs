@@ -118,9 +118,9 @@ test("nothing is collected when no option is on", async () => {
   assert.equal(app.calls.scripts.length + app.calls.set.length, 0);
 });
 
-test("queued storage is written once, at the top frame of localhost on the saved port", async () => {
+test("queued storage is written once, at the top frame of the target origin", async () => {
   const app = setup();
-  app.context.queueCarry(1, 3000, { localStorage: { a: "1" }, sessionStorage: { s: "2" } });
+  app.context.queueCarry(1, "http://localhost:3000", { localStorage: { a: "1" }, sessionStorage: { s: "2" } });
   app.commit({ url: "http://localhost:4000/" });
   app.commit({ url: "http://localhost:3000/", frameId: 3 });
   assert.equal(app.calls.scripts.length, 0);
@@ -135,7 +135,7 @@ test("queued storage is written once, at the top frame of localhost on the saved
 
 test("empty storage queues nothing", () => {
   const app = setup();
-  app.context.queueCarry(1, 3000, { localStorage: {}, sessionStorage: {} });
+  app.context.queueCarry(1, "http://localhost:3000", { localStorage: {}, sessionStorage: {} });
   app.commit({ url: "http://localhost:3000/" });
   assert.equal(app.calls.scripts.length, 0);
 });

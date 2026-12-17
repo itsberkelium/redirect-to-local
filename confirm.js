@@ -4,7 +4,7 @@ const labels = { cookies: "Cookies", localStorage: "localStorage", sessionStorag
 const carry = (params.get("carry") || "").split(",").filter((key) => key in labels);
 
 document.querySelector("#summary").textContent =
-  `${params.get("site")} can redirect to localhost:${params.get("port")}. Carry these over?`;
+  `${params.get("site")} can redirect to ${params.get("target")}. Carry these over?`;
 const items = document.querySelector("#items");
 for (const key of carry) {
   const item = document.createElement("li");
